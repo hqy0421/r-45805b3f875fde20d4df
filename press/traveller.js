@@ -14,12 +14,23 @@ export function ticketText(entry) {
     'Tool change ' + program.settings.toolTime + ' s',
     'Z movement ' + program.settings.liftTime + ' s',
     '',
-    'Plate sequence',
+    'Mount plan',
   ];
+  for (const mount of program.mounts) {
+    lines.push([
+      'Setup ' + String(mount.index).padStart(2, '0'),
+      'starts ' + mount.plate,
+      'cuts ' + mount.plates.join(', '),
+      mount.seconds.toFixed(2) + ' s',
+    ].join('  '));
+  }
+  lines.push('', 'Plate sequence');
   for (const [i, plate] of program.byPlate.entries()) {
     lines.push([
       String(i + 1).padStart(2, '0'),
       plate.plate,
+      'Setup ' + String(plate.mount).padStart(2, '0'),
+      plate.first ? 'start' : 'continues',
       plate.strokes + ' paths',
       plate.cut.toFixed(2) + ' mm cut',
       plate.travel.toFixed(2) + ' mm travel',
@@ -28,6 +39,8 @@ export function ticketText(entry) {
   }
   lines.push(
     '',
+    'Mounts ' + program.mounts.length + ' x ' + program.settings.toolTime + ' s = ' +
+      (program.mounts.length * program.settings.toolTime).toFixed(2) + ' s',
     'Total cut ' + program.cut.toFixed(3) + ' mm',
     'Rapid travel ' + program.travel.toFixed(3) + ' mm',
     'Machine time ' + program.seconds.toFixed(2) + ' s',

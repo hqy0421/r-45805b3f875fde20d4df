@@ -54,13 +54,15 @@ try {
     await page.locator('#trace-drawing').click();
     await waitNotice('Tracing complete');
   };
-  const download = async (label, name) => {
+  const download = async (label, name, type = 'json') => {
     const pending = page.waitForEvent('download');
     await page.getByRole('button', { name: label, exact: true }).click();
     const file = await pending;
-    const path = join(profile, name + '.json');
+    const path = join(profile, name + '.' + type);
     await file.saveAs(path);
-    return JSON.parse(await readFile(path, 'utf8'));
+    return type === 'json'
+      ? JSON.parse(await readFile(path, 'utf8'))
+      : readFile(path, 'utf8');
   };
   const gate = () => page.locator('#issue-ticket').isEnabled();
   const pathsSince = i => requests.slice(i).map(request => request.path);
@@ -208,6 +210,56 @@ try {
   assert.equal(await gate(), false);
   assert.match(await page.locator('#cut-gate').textContent(), /crosses the top trim boundary/);
   actualEvidence.release.trimViolationBlocked = true;
+
+  const line = (id, y, ink) => ({
+    id,
+    closed: false,
+    width: 2,
+    knots: [{ x: 20, y }, { x: 140, y }],
+  });
+  const layered = {
+    format: 'workercurve.drawing/1',
+    units: 'mm',
+    drawing: {
+      id: 'shared-mount',
+      title: 'Shared mount / adjacent plates',
+      width: 160,
+      height: 100,
+      margin: 5,
+      layers: [
+        { id: 'ochre-a', label: 'Ochre A', ink: '#bd663a', visible: true, strokes: [line('a', 30, '#bd663a')] },
+        { id: 'ochre-b', label: 'Ochre B', visible: true, ink: '#bd663a', strokes: [line('b', 45, '#bd663a')] },
+        { id: 'lake', label: 'Lake', ink: '#396778', visible: true, strokes: [line('c', 60, '#396778')] },
+      ],
+    },
+  };
+  const layeredPath = join(profile, 'shared-mount.json');
+  await writeFile(layeredPath, JSON.stringify(layered));
+  await page.getByText('Drawing files', { exact: true }).click();
+  await page.locator('input[type="file"]').setInputFiles(layeredPath);
+  await page.getByRole('button', { name: 'Open drawing file', exact: true }).click();
+  await page.waitForFunction(() => document.getElementById('drawing-title').textContent ===
+    'Shared mount / adjacent plates');
+  await page.locator('#grade').selectOption('press');
+  await trace();
+  assert.equal(await gate(), true);
+  await page.locator('#issue-ticket').click();
+  await waitNotice('Issued cutting ticket 4');
+  const traveller = await download('Download traveller', 'shared-mount-traveller', 'txt');
+  assert.match(traveller, /Mount plan/);
+  assert.match(traveller, /Setup 01 {2}starts ochre-a {2}cuts ochre-a, ochre-b {2}[0-9.]+ s/);
+  assert.match(traveller, /Setup 02 {2}starts lake {2}cuts lake {2}[0-9.]+ s/);
+  assert.match(traveller, /01 {2}ochre-a {2}Setup 01 {2}start/);
+  assert.match(traveller, /02 {2}ochre-b {2}Setup 01 {2}continues/);
+  assert.match(traveller, /03 {2}lake {2}Setup 02 {2}start/);
+  assert.match(traveller, /Mounts 2 x 2\.5 s = 5\.00 s/);
+  const shared = await download('Download contours', 'shared-mount-contours');
+  assert.deepEqual(shared.cuts.map(cut => cut.plate), ['ochre-a', 'ochre-b', 'lake']);
+  actualEvidence.sharedMount = {
+    setups: traveller.match(/Setup \d\d {2}starts/g).length,
+    order: shared.cuts.map(cut => cut.plate),
+    mountLines: traveller.split('\n').filter(row => row.startsWith('Setup')),
+  };
   assert.deepEqual(pageErrors, []);
   const result = {
     browser: await page.evaluate(() => navigator.userAgent),

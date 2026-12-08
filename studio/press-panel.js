@@ -156,9 +156,10 @@ export class PressPanel {
       this.showDrawing();
       return;
     }
-    this.summary.replaceChildren(dataGrid(['Plate', 'Paths', 'Cut mm', 'Rapid mm', 'Seconds'],
+    this.summary.replaceChildren(dataGrid(['Plate', 'Setup', 'Paths', 'Cut mm', 'Rapid mm', 'Seconds'],
       selected.program.byPlate.map(item => [
-        item.plate, item.strokes, format(item.cut), format(item.travel), format(item.seconds),
+        item.plate, 'S' + item.mount + (item.first ? ' start' : ''), item.strokes,
+        format(item.cut), format(item.travel), format(item.seconds),
       ])));
     this.paintClock(headAt(selected.program, selected.elapsed));
   }

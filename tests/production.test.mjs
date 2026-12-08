@@ -112,6 +112,76 @@ test('cutting captures grade and machine settings and drives the simulated head'
   assert.throws(() => prepareProgram(proof, { cutSpeed: 80, travelSpeed: 40 }), /Rapid feed/);
 });
 
+test('adjacent plates in the same ink share one mount and keep the A-to-B order', () => {
+  const base = example();
+  const proof = assembled(base);
+  const sameInk = {
+    ...proof,
+    plates: proof.plates.map(plate => ({ ...plate, ink: '#bd663a' })),
+  };
+  const program = prepareProgram(sameInk, MACHINES.film);
+  assert.equal(program.mounts.length, 1);
+  assert.deepEqual(program.mounts[0].plates, ['ochre', 'lake']);
+  assert.equal(program.mounts[0].plate, 'ochre');
+  assert.equal(program.events.filter(event => event.kind === 'mount').length, 1);
+  assert.deepEqual(program.byPlate.map(plate => plate.mount), [1, 1]);
+  assert.deepEqual(program.byPlate.map(plate => plate.first), [true, false]);
+  assert.deepEqual(contourFile({ number: 9, program }).cuts.map(cut => cut.plate), ['ochre', 'lake']);
+  const separate = prepareProgram(proof, MACHINES.film);
+  assert.equal(separate.mounts.length, 2);
+  assert.ok(Math.abs((separate.seconds - program.seconds) - MACHINES.film.toolTime) < 1e-9);
+});
+
+test('a different ink between two plates forces a second mount', () => {
+  const base = example();
+  const proof = assembled(base);
+  const [ochre, lake] = proof.plates;
+  const mixed = {
+    ...proof,
+    plates: [
+      { ...ochre, ink: '#bd663a' },
+      { ...lake, ink: '#396778' },
+      { ...ochre, layerId: 'ochre-again', ink: '#bd663a' },
+    ],
+  };
+  const program = prepareProgram(mixed, MACHINES.paper);
+  assert.deepEqual(program.mounts.map(mount => mount.plates), [['ochre'], ['lake'], ['ochre-again']]);
+  assert.deepEqual(program.byPlate.map(plate => plate.plate), ['ochre', 'lake', 'ochre-again']);
+  assert.deepEqual(program.byPlate.map(plate => plate.first), [true, true, true]);
+  assert.equal(program.events.filter(event => event.kind === 'mount').length, 3);
+});
+
+test('the paper traveller names each setup, its starting plate and the single setup time', () => {
+  const base = example();
+  const proof = assembled(base);
+  const merged = prepareProgram(
+    { ...proof, plates: proof.plates.map(plate => ({ ...plate, ink: '#bd663a' })) },
+    MACHINES.film,
+  );
+  const text = ticketText({ number: 4, state: 'waiting', program: merged });
+  assert.match(text, /Mount plan/);
+  assert.match(text, /Setup 01 {2}starts ochre {2}cuts ochre, lake {2}1\.80 s/);
+  assert.match(text, /01 {2}ochre {2}Setup 01 {2}start/);
+  assert.match(text, /02 {2}lake {2}Setup 01 {2}continues/);
+  assert.match(text, /Mounts 1 x 1\.8 s = 1\.80 s/);
+  const split = prepareProgram(proof, MACHINES.film);
+  const splitText = ticketText({ number: 5, state: 'waiting', program: split });
+  assert.equal(splitText.match(/Setup \d\d {2}starts/g).length, 2);
+  assert.match(splitText, /Mounts 2 x 1\.8 s = 3\.60 s/);
+});
+
+test('a trim-crossing proof cannot be turned into a program or a merged setup', () => {
+  const base = example();
+  const proof = assembled(base);
+  const trimmed = {
+    ...proof,
+    plates: proof.plates.map(plate => ({ ...plate, ink: '#bd663a' })),
+    trim: [{ layerId: 'lake', stroke: 'upright', sides: ['top'] }],
+  };
+  assert.throws(() => prepareProgram(trimmed, MACHINES.film), /crosses the top trim boundary/);
+  assert.match(releaseDecision(trimmed, base.desk, 'press').reason, /top trim boundary/);
+});
+
 test('main lane imports the kernel and builds the same ordered proof', async () => {
   const { desk, plan } = example();
   const progress = new Map();

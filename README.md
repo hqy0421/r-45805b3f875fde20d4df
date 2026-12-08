@@ -24,8 +24,11 @@ On other shells, use `npm` in place of `npm.cmd`.
   new proof before it can be cut.
 - With a press-grade proof, choose **Issue cutting ticket**. Drag the machine
   clock or simulate the cut to inspect motion. Download the traveller (machine
-  settings and plate order) or a JSON contour file. Cut tickets model work on a
-  bench and are not commands for physical equipment.
+  settings and plate order) or a JSON contour file. Adjacent plates that share an
+  ink are cut under one setup (one tool change) in plate order; an intervening
+  different ink starts a new setup. The traveller lists each setup, the plate it
+  starts with, which plates it cuts, and one setup time per setup. Cut tickets
+  model work on a bench and are not commands for physical equipment.
 - Use **Rosette / engraving stock** at **Loupe** grade to compare timings on a
   denser drawing. **Trace both lanes** runs the lanes sequentially and keeps both
   measurements and checks the sampled toolpath for parity. The timing record

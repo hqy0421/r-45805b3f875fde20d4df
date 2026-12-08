@@ -14,20 +14,43 @@ export function releaseDecision(proof, desk, quality) {
       required.some((layer, i) => layer.id !== proof.plates[i].layerId)) {
     return { ok: false, reason: 'The proof does not cover the plate stack' };
   }
-  if (proof.trim.length) {
-    const first = proof.trim[0];
-    return {
-      ok: false,
-      reason: first.stroke + ' crosses the ' + first.sides.join('/') + ' trim boundary',
-    };
+  return trimDecision(proof) ?? { ok: true, reason: 'Ready to cut' };
+}
+
+function trimDecision(proof) {
+  if (!proof.trim.length) return null;
+  const first = proof.trim[0];
+  return {
+    ok: false,
+    reason: first.stroke + ' crosses the ' + first.sides.join('/') + ' trim boundary',
+  };
+}
+
+export function mountGroups(plates) {
+  const groups = [];
+  for (const plate of plates) {
+    let group = groups.at(-1);
+    if (!group || group.ink !== plate.ink) {
+      group = { ink: plate.ink, first: plate.layerId, plates: [] };
+      groups.push(group);
+    }
+    group.plates.push(plate.layerId);
   }
-  return { ok: true, reason: 'Ready to cut' };
+  return groups;
 }
 
 export function prepareProgram(proof, options = {}) {
+  if (proof?.trim?.length) {
+    const first = proof.trim[0];
+    throw new Error(first.stroke + ' crosses the ' + first.sides.join('/') + ' trim boundary');
+  }
   const settings = validateMachine(options);
   const events = [];
   const byPlate = [];
+  const groups = mountGroups(proof.plates);
+  const mounts = [];
+  let group = null;
+  let groupIndex = -1;
   let time = 0;
   let travel = 0;
   let cut = 0;
@@ -37,14 +60,27 @@ export function prepareProgram(proof, options = {}) {
     time += seconds;
   };
   for (const plate of proof.plates) {
+    if (!group || group.ink !== plate.ink) {
+      group = groups[++groupIndex];
+      const mountStart = time;
+      add({
+        kind: 'mount',
+        plate: group.first,
+        plates: group.plates,
+        ink: group.ink,
+        at: previous,
+      }, settings.toolTime);
+      mounts.push({
+        index: groupIndex + 1,
+        ink: group.ink,
+        plate: group.first,
+        plates: group.plates,
+        start: mountStart,
+        seconds: time - mountStart,
+      });
+    }
     const startTime = time;
     const startTravel = travel;
-    add({
-      kind: 'mount',
-      plate: plate.layerId,
-      ink: plate.ink,
-      at: previous,
-    }, settings.toolTime);
     for (let pathIndex = 0; pathIndex < plate.paths.length; pathIndex++) {
       const path = plate.paths[pathIndex];
       const from = plate.offsets[pathIndex] * SAMPLE_SIZE;
@@ -70,6 +106,9 @@ export function prepareProgram(proof, options = {}) {
     }
     byPlate.push({
       plate: plate.layerId,
+      ink: plate.ink,
+      mount: groupIndex + 1,
+      first: group.plates[0] === plate.layerId,
       strokes: plate.paths.length,
       cut: plate.length,
       travel: travel - startTravel,
@@ -87,6 +126,7 @@ export function prepareProgram(proof, options = {}) {
     travel,
     settings,
     byPlate,
+    mounts,
     events,
     proof,
   };
